@@ -1,0 +1,24 @@
+# Wisecow runtime named pipe (FIFO)
+response
+
+# Logs and temporary outputs
+*.log
+/tmp/
+
+# Local TLS keys and certificates (NEVER commit private keys)
+*.key
+*.crt
+*.csr
+*.pem
+certs/
+
+# Environment / secrets
+.env
+.env.*
+*.secret
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

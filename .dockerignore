@@ -1,0 +1,6 @@
+# Ignore everything by default (allowlist approach for minimal & secure build context)
+*
+
+# Allow only the files required to build the Wisecow container image
+!wisecow.sh
+!LICENSE

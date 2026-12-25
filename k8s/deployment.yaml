@@ -1,0 +1,103 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wisecow
+  namespace: wisecow
+  labels:
+    app.kubernetes.io/name: wisecow
+    app.kubernetes.io/version: "1.0.0"
+    app.kubernetes.io/part-of: accuknox-devops-assessment
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: wisecow
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: wisecow
+        app.kubernetes.io/version: "1.0.0"
+    spec:
+      # Wisecow does not talk to the Kubernetes API — disable token mounting (least privilege)
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 10
+
+      # Optional: uncomment when pulling from a private container registry
+      # imagePullSecrets:
+      #   - name: dockerhub-regcred
+
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+
+      containers:
+        - name: wisecow
+          # For local Minikube testing, load `wisecow:1.0.0` via `minikube image load`.
+          # In CI/CD, this is updated to `<DOCKERHUB_USERNAME>/wisecow:<COMMIT_SHA>`.
+          image: wisecow:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 4499
+              protocol: TCP
+
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+
+          # tcpSocket probes verify the `nc -lN 4499` loop is alive and accepting
+          # connections without depending on strict HTTP headers (upstream wisecow.sh
+          # emits a minimal raw `HTTP/1.1 200` response without Content-Length/Type).
+          startupProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 3
+            failureThreshold: 10
+
+          readinessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 2
+            failureThreshold: 3
+
+          volumeMounts:
+            # Writable scratch directory for wisecow.sh's runtime FIFO (`response`)
+            - name: wisecow-run
+              mountPath: /app
+
+      volumes:
+        - name: wisecow-run
+          emptyDir:
+            sizeLimit: 1Mi
