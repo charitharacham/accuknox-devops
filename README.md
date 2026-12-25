@@ -1,99 +1,134 @@
 # AccuKnox DevOps Engineer Trainee Practical Assessment
 
-End-to-end solution for **both** problem statements of the AccuKnox DevOps Engineer Trainee practical assessment:
+End-to-end implementation of both problem statements for the AccuKnox DevOps Engineer Trainee practical assessment.
 
-1. **Problem Statement 1**: Containerize the [Wisecow](https://github.com/nyrahul/wisecow) application, deploy it on Kubernetes with hardened security controls, configure NGINX Ingress + HTTPS/TLS, and automate build/test/scan/deploy with GitHub Actions.
-2. **Problem Statement 2**: Implement two production-quality Linux automation scripts in Bash — **System Health Monitoring** and **Application Health Checker** — with configurable thresholds, timeouts, structured logging, error handling, and meaningful exit codes.
+1. **Problem Statement 1:** Containerize the [Wisecow](https://github.com/nyrahul/wisecow) application, deploy it on Kubernetes, configure NGINX Ingress and HTTPS/TLS, and automate validation, image building, security scanning, and Docker Hub publishing with GitHub Actions.
+2. **Problem Statement 2:** Develop two Linux automation scripts in Bash: System Health Monitoring and Application Health Checker, with configurable thresholds, logging, error handling, and meaningful exit codes.
 
 ---
 
 ## 1. Project Overview
 
-This repository preserves the original upstream `wisecow.sh` **completely unmodified** and wraps it with industry-standard containerization, Kubernetes manifests, CI/CD automation, TLS termination, monitoring scripts, and documentation.
+This repository preserves the original upstream `wisecow.sh` application and adds containerization, Kubernetes manifests, CI automation, TLS configuration, Linux monitoring scripts, and documentation.
 
 ### Key Highlights
-- **Non-root, read-only container** (`UID/GID 10001`, `--read-only`, `cap-drop ALL`, `tini` PID 1 init).
-- **Restricted Pod Security Standard** enforced at the Kubernetes namespace level.
-- **Zero-downtime rolling updates** across 2 replicas with `startupProbe`, `readinessProbe`, and `livenessProbe`.
-- **TLS termination at NGINX Ingress** (self-signed X.509 cert with SAN for local testing; cert-manager + Let's Encrypt manifests included for production domains).
-- **3-stage GitHub Actions CI/CD** (`validate` → `build-and-push` with smoke test & Trivy scan → `deploy` with immutable SHA tagging).
-- **Verified Bash automation scripts** (`10/10` automated checks passing in WSL2 Ubuntu).
+
+- Hardened Docker container running as non-root (`UID/GID 10001`).
+- Read-only container filesystem, dropped Linux capabilities, and `tini` as PID 1.
+- Kubernetes Deployment with two replicas, Service, Namespace, and Ingress manifests.
+- Restricted Pod Security Standard configured at the Kubernetes namespace level.
+- TLS configuration using a Kubernetes TLS Secret and NGINX Ingress.
+- GitHub Actions workflow for validation, Docker image building, smoke testing, Trivy scanning, and Docker Hub publishing.
+- Two Bash automation scripts with automated validation tests.
+- Validation suite: **10 passed, 0 failed**.
+
+**Deployment note:** Kubernetes deployment is performed locally using Minikube. The GitHub Actions workflow does not currently perform automatic Kubernetes deployment.
 
 ---
 
 ## 2. Problem Statement Objectives
 
-### Problem Statement 1 — Wisecow Containerization & Kubernetes Deployment
-- [x] Source code inspection (`wisecow.sh`, `README.md`, `LICENSE`)
-- [x] Hardened `Dockerfile` and allowlist `.dockerignore`
-- [x] Kubernetes manifests (`Namespace`, `Deployment`, `Service`, `Ingress`, optional `ClusterIssuer`)
-- [x] HTTPS/TLS configuration with Kubernetes `kubernetes.io/tls` Secret & NGINX Ingress
-- [x] GitHub Actions CI/CD workflow (`.github/workflows/ci-cd.yaml`)
-- [x] Testing evidence & troubleshooting documentation
+### Problem Statement 1 — Wisecow Containerization and Kubernetes
+
+- [x] Inspect the upstream application.
+- [x] Create a hardened Dockerfile.
+- [x] Configure `.dockerignore` and `.gitattributes`.
+- [x] Create Kubernetes Namespace, Deployment, Service, and Ingress manifests.
+- [x] Configure TLS using a Kubernetes TLS Secret.
+- [x] Configure GitHub Actions CI workflow.
+- [x] Build and smoke-test the Docker image.
+- [x] Scan the image using Trivy.
+- [x] Publish the image to Docker Hub.
+- [x] Test local Kubernetes deployment.
+- [x] Configure a local TLS certificate and Kubernetes TLS Secret.
+- [ ] Verify HTTPS access through NGINX Ingress.
 
 ### Problem Statement 2 — Linux Automation Scripts
-- [x] **Objective 1**: `scripts/system_health.sh` (CPU, memory, disk, top processes, 80% default thresholds, console + file logging)
-- [x] **Objective 4**: `scripts/app_health_check.sh` (HTTP/HTTPS checks, status codes, timeouts, DNS/TLS/connection errors, repeated checks, structured logging, exit codes)
+
+- [x] **Objective 1:** `scripts/system_health.sh`
+  - CPU, memory, disk, and process monitoring.
+  - Configurable thresholds.
+  - Console and file logging.
+  - Meaningful exit codes.
+
+- [x] **Objective 4:** `scripts/app_health_check.sh`
+  - HTTP and HTTPS availability checks.
+  - Configurable timeouts and retry intervals.
+  - DNS, connection, TLS, and HTTP status error handling.
+  - Structured logging and exit codes.
 
 ---
 
-## 3. Architecture Diagram
+## 3. Architecture
+
+### Application Architecture
 
 ```mermaid
 flowchart LR
-    Client["Client / Browser / curl"] -->|HTTPS :443 wisecow.local| Ingress["NGINX Ingress Controller\nTLS Termination + SSL Redirect\nUpstream Retries (3x)"]
-    Ingress -->|HTTP :80| Service["Kubernetes Service\nwisecow-svc (ClusterIP)"]
-    Service -->|TCP :4499| Pod1["Wisecow Pod 1\nUID 10001 | Read-Only RootFS\nemptyDir /app"]
-    Service -->|TCP :4499| Pod2["Wisecow Pod 2\nUID 10001 | Read-Only RootFS\nemptyDir /app"]
-    Secret["Kubernetes Secret\nwisecow-tls (tls.crt / tls.key)"] -.->|TLS Cert| Ingress
+    Client["Client / Browser / curl"] -->|HTTPS| Ingress["NGINX Ingress Controller"]
+    Ingress -->|HTTP| Service["Kubernetes Service"]
+    Service --> Pod1["Wisecow Pod 1"]
+    Service --> Pod2["Wisecow Pod 2"]
+    Secret["Kubernetes TLS Secret"] -.-> Ingress
 ```
 
-### CI/CD Flow
+### CI Workflow Architecture
 
 ```mermaid
 flowchart LR
-    Push["Push / PR to main"] --> Validate["Job 1: validate\nbash -n | ShellCheck\nHadolint | YAML check"]
-    Validate --> Build["Job 2: build-and-push\nDocker Buildx + Cache\nSmoke Test | Trivy Scan"]
-    Build -->|push main only| Registry["Docker Hub\n:SHA & :latest"]
-    Registry --> Deploy["Job 3: deploy\nkubectl apply + set image\nrollout status"]
-    Deploy --> Cluster["Kubernetes Cluster\n(namespace: wisecow)"]
+    Push["Push / Pull Request"] --> Validate["Validate"]
+    Validate --> Build["Build Docker Image"]
+    Build --> Smoke["Container Smoke Test"]
+    Smoke --> Scan["Trivy Security Scan"]
+    Scan --> Publish["Publish to Docker Hub"]
+    Publish --> Registry["Docker Hub Image"]
 ```
 
-See [docs/architecture.md](docs/architecture.md) for detailed design rationale.
+The workflow currently implements validation, image building, smoke testing, security scanning, and registry publishing. Kubernetes deployment is a separate local/manual process.
+
+See [docs/architecture.md](docs/architecture.md) for more details.
 
 ---
 
 ## 4. Technologies Used
 
-| Category | Tool / Technology |
+| Category | Technologies |
 |---|---|
-| Application | Bash (`wisecow.sh`), `fortune-mod`, `fortunes-min`, `cowsay`, `netcat-openbsd` |
-| Containerization | Docker `28.5.2`, `debian:bookworm-slim`, `tini`, `.dockerignore` |
-| Orchestration | Kubernetes `v1.34`, Minikube `v1.37.0`, Pod Security Admission (`restricted`) |
-| Networking & TLS | NGINX Ingress Controller, OpenSSL (local X.509 SAN cert), cert-manager / Let's Encrypt |
-| CI/CD & Security | GitHub Actions, Docker Buildx, ShellCheck, Hadolint, Trivy |
-| Automation | Bash (`set -uo pipefail`), `/proc/stat`, `/proc/meminfo`, `df`, `ps`, `curl`, `awk` |
+| Application | Bash, Wisecow, cowsay, fortune-mod |
+| Containerization | Docker, Debian Bookworm Slim, tini |
+| Orchestration | Kubernetes, Minikube, kubectl |
+| Networking | NGINX Ingress Controller |
+| TLS | OpenSSL, Kubernetes TLS Secret, cert-manager manifests |
+| CI/CD | GitHub Actions, Docker Buildx |
+| Security | Trivy, ShellCheck, Hadolint |
+| Automation | Bash, curl, awk, df, ps, /proc |
 
 ---
 
 ## 5. Prerequisites
 
-- Docker Desktop / Docker Engine
-- `kubectl` v1.30+
-- `minikube` v1.33+
-- `openssl`
-- Linux or WSL2 Ubuntu (for Bash scripts)
-- GitHub repository + Docker Hub account (for CI/CD)
+- Docker Desktop or Docker Engine
+- Kubernetes CLI (`kubectl`)
+- Minikube
+- OpenSSL
+- Git
+- Linux or WSL2 Ubuntu for Bash scripts
+- GitHub account
+- Docker Hub account
 
 ---
 
-## 6. Docker Build & Execution
+## 6. Docker Build and Execution
+
+### Build the Docker image
 
 ```bash
-# Build image with versioned and latest tags
 docker build -t wisecow:1.0.0 -t wisecow:latest .
+```
 
-# Run with hardened runtime flags (non-root, read-only rootfs, dropped caps)
+### Run the hardened container
+
+```bash
 docker run --rm --name wisecow-test -d \
   --read-only \
   --tmpfs /app:rw,uid=10001,gid=10001,mode=0750 \
@@ -101,166 +136,298 @@ docker run --rm --name wisecow-test -d \
   --security-opt no-new-privileges:true \
   -p 4499:4499 \
   wisecow:1.0.0
+```
 
-# Test HTTP response
+### Test the application
+
+```bash
 curl -i http://127.0.0.1:4499
+```
 
-# Stop cleanly (~1.3s via tini)
+### Stop the container
+
+```bash
 docker stop wisecow-test
 ```
 
-### Real Bugs Caught During Containerization
-1. **Windows CRLF line endings**: Fixed via `.gitattributes` (`*.sh text eol=lf`).
-2. **Undeclared `netcat-openbsd` dependency**: `nc -lN` requires OpenBSD netcat (not BusyBox `nc`).
-3. **`/usr/games` missing from `PATH`**: Added `ENV PATH="/usr/games:${PATH}"`.
-4. **Missing `fortunes-min` package**: `--no-install-recommends` skipped `fortunes-min`, causing `fortune` to print `No fortunes found` and `cowsay` to block on stdin. Fixed by explicitly installing `fortunes-min`.
+### Containerization Issues Resolved
+
+1. Windows CRLF line endings were handled using `.gitattributes`.
+2. Added the required `netcat-openbsd` dependency.
+3. Added `/usr/games` to the container PATH.
+4. Installed `fortunes-min` to ensure the fortune application has available fortune files.
 
 ---
 
 ## 7. Kubernetes Deployment
 
+Start Minikube:
+
 ```bash
 minikube start --driver=docker
-minikube image load wisecow:1.0.0
+```
 
+Load the locally built image:
+
+```bash
+minikube image load wisecow:1.0.0
+```
+
+Apply the Kubernetes manifests:
+
+```bash
 kubectl apply -f k8s/namespace.yaml
 kubectl apply -f k8s/deployment.yaml
 kubectl apply -f k8s/service.yaml
+kubectl apply -f k8s/ingress.yaml
+```
 
+Verify the deployment:
+
+```bash
 kubectl -n wisecow rollout status deployment/wisecow --timeout=120s
-kubectl -n wisecow get all -o wide
-kubectl -n wisecow get endpointslices -l kubernetes.io/service-name=wisecow-svc
+kubectl -n wisecow get pods -o wide
+kubectl -n wisecow get services
+kubectl -n wisecow get endpointslices
+```
 
-# Test via port-forward (using 18080 to avoid reserved port 8080 on Windows)
+Test through port forwarding:
+
+```bash
 kubectl -n wisecow port-forward svc/wisecow-svc 18080:80
+```
+
+In another terminal:
+
+```bash
 curl -i http://127.0.0.1:18080
 ```
 
-Full step-by-step instructions: [docs/deployment.md](docs/deployment.md).
+See [docs/deployment.md](docs/deployment.md) for the detailed deployment procedure.
 
 ---
 
-## 8. CI/CD Workflow Explanation
+## 8. GitHub Actions CI Workflow
 
-Defined in [.github/workflows/ci-cd.yaml](.github/workflows/ci-cd.yaml):
-- **Trigger**: `push` and `pull_request` on `main`, plus manual `workflow_dispatch`.
-- **`validate`**: Checks Bash syntax (`bash -n`), runs ShellCheck, lints `Dockerfile` with Hadolint, validates K8s YAML with Python, and checks `--help` flags.
-- **`build-and-push`**: Builds with Buildx layer caching, smoke-tests the hardened container (UID `10001`, read-only rootfs, HTTP `<pre>` response), runs Trivy (`HIGH,CRITICAL`), and pushes `:<SHA>` + `:latest` to Docker Hub on non-PR runs.
-- **`deploy`**: Runs on pushes to `main` (gracefully skips with notice if `KUBECONFIG_B64` is unset), applies manifests, rolls out the immutable SHA image, and verifies rollout status.
+Workflow file: `.github/workflows/ci-cd.yaml`
 
-### Required GitHub Secrets
-- `DOCKERHUB_USERNAME` — Docker Hub username
-- `DOCKERHUB_TOKEN` — Docker Hub Access Token (not password)
-- `KUBECONFIG_B64` — Optional base64 kubeconfig for remote CD deployment
+The pipeline runs on configured pushes and pull requests to `main`, and supports manual execution through `workflow_dispatch`.
+
+### Pipeline stages
+
+**1. Validate**
+
+- Bash syntax validation.
+- ShellCheck.
+- Hadolint Dockerfile linting.
+- Kubernetes YAML validation.
+- Script help and validation checks.
+
+**2. Build and Test**
+
+- Build Docker image using Docker Buildx.
+- Use build caching.
+- Run a container smoke test.
+- Verify the hardened container configuration.
+
+**3. Security Scan**
+
+- Scan the image using Trivy.
+- Check for HIGH and CRITICAL vulnerabilities.
+
+**4. Publish to Docker Hub**
+
+- Authenticate using GitHub Actions secrets.
+- Push the commit SHA image tag.
+- Push the `latest` image tag.
+- Skip publishing on pull requests.
+
+### Required GitHub repository secrets
+
+| Secret | Purpose |
+|---|---|
+| `DOCKERHUB_USERNAME` | Docker Hub username |
+| `DOCKERHUB_TOKEN` | Docker Hub access token |
+
+### Published Docker image
+
+**Repository:** `charitharacham/accuknox-devops-assignment`
+
+Tags:
+
+- `f0366bf`
+- `latest`
+
+Docker Hub: https://hub.docker.com/r/charitharacham/accuknox-devops-assignment
+
+**Note:** Automatic Kubernetes deployment is not configured in this workflow. The current pipeline publishes the Docker image; Minikube deployment is performed separately.
 
 ---
 
-## 9. TLS Configuration
+## 9. HTTPS and TLS Configuration
 
-### Local Development (Minikube + Self-Signed Cert)
+### Local TLS configuration
+
+The project uses a self-signed certificate for local HTTPS testing.
+
+Enable the Minikube Ingress add-on:
+
 ```bash
 minikube addons enable ingress
-
-mkdir -p certs
-openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
-  -keyout certs/wisecow.key -out certs/wisecow.crt \
-  -subj "/CN=wisecow.local/O=AccuKnox-DevOps-Assessment" \
-  -addext "subjectAltName=DNS:wisecow.local,DNS:localhost,IP:127.0.0.1"
-
-kubectl -n wisecow create secret tls wisecow-tls \
-  --cert=certs/wisecow.crt --key=certs/wisecow.key \
-  --dry-run=client -o yaml | kubectl apply -f -
-
-kubectl apply -f k8s/ingress.yaml
-
-# In a separate terminal: minikube tunnel
-curl -k --resolve wisecow.local:443:127.0.0.1 https://wisecow.local
 ```
 
-> Private keys under `certs/` and `*.key`/`*.crt` are excluded by `.gitignore` and **never** committed to Git.
+Generate a local certificate:
 
-### Production (Public Domain + cert-manager)
-Use [k8s/cert-manager-issuer.yaml](k8s/cert-manager-issuer.yaml) with Let's Encrypt (`letsencrypt-staging` first, then `letsencrypt-prod`) and uncomment the `cert-manager.io/cluster-issuer` annotation in `k8s/ingress.yaml`.
+```bash
+mkdir -p certs
+
+openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+  -keyout certs/wisecow.key \
+  -out certs/wisecow.crt \
+  -subj "/CN=wisecow.local/O=AccuKnox-DevOps-Assessment" \
+  -addext "subjectAltName=DNS:wisecow.local,DNS:localhost,IP:127.0.0.1"
+```
+
+Create the Kubernetes TLS Secret:
+
+```bash
+kubectl -n wisecow create secret tls wisecow-tls \
+  --cert=certs/wisecow.crt \
+  --key=certs/wisecow.key \
+  --dry-run=client -o yaml | kubectl apply -f -
+```
+
+Apply the Ingress manifest:
+
+```bash
+kubectl apply -f k8s/ingress.yaml
+```
+
+Test HTTPS using the configured local Ingress access method:
+
+```bash
+curl -k -i https://wisecow.local
+```
+
+The `-k` option is used because the local certificate is self-signed.
+
+**Security:** Private keys and certificates under `certs/` are excluded from Git using `.gitignore`. Never commit private keys.
+
+### Production TLS
+
+An optional cert-manager and Let's Encrypt issuer manifest is included at:
+
+`k8s/cert-manager-issuer.yaml`
+
+Production use requires a real domain, DNS configuration, and a correctly configured cert-manager installation.
 
 ---
 
-## 10. Linux System Health Monitoring Script
+## 10. Linux System Health Monitoring
 
-Script: [scripts/system_health.sh](scripts/system_health.sh)
+Script: `scripts/system_health.sh`
 
-- Monitors **CPU** (`/proc/stat` 1s delta), **Memory** (`MemAvailable`), **Disk** (real local mounts), and **top N CPU/memory processes**.
-- Default thresholds: `80%` for CPU, memory, and disk (configurable via `-c`, `-m`, `-d`, `-n`, `-l` or env vars).
-- Emits console alerts and appends timestamped entries to a log file.
-- Exit codes: `0` = healthy, `1` = alert(s) triggered, `2` = invalid args/runtime error.
+### Features
+
+- CPU usage monitoring using `/proc/stat`.
+- Memory usage monitoring using `/proc/meminfo`.
+- Disk usage monitoring.
+- Top CPU and memory-consuming processes.
+- Configurable CPU, memory, and disk thresholds.
+- Timestamped console and file logging.
+
+Default thresholds are 80%.
+
+### Usage
 
 ```bash
 ./scripts/system_health.sh -c 80 -m 80 -d 80 -n 5 -l ./system_health.log
 ```
 
-**Verified Sample Output (WSL2 Ubuntu):**
-```text
-[2026-12-25T06:42:31Z] [INFO] === System Health Check started (host=DESKTOP-R822RTP, thresholds: CPU>80%, MEM>80%, DISK>80%) ===
-[2026-12-25T06:42:32Z] [OK] CPU utilization is 73.3% (threshold: 80%)
-[2026-12-25T06:42:32Z] [OK] Memory utilization is 27.8% (874/3147 MiB used, threshold: 80%)
-[2026-12-25T06:42:32Z] [OK] Disk usage on / (/dev/sdg) is 1% (2.3G/1007G, threshold: 80%)
-[2026-12-25T06:42:33Z] [INFO] Total running processes: 39
-[2026-12-25T06:42:33Z] [OK] === System Health Check passed — all metrics healthy ===
-```
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | System healthy |
+| `1` | One or more thresholds exceeded |
+| `2` | Invalid arguments or runtime error |
 
 ---
 
-## 11. Application Health Checker Script
+## 11. Application Health Checker
 
-Script: [scripts/app_health_check.sh](scripts/app_health_check.sh)
+Script: `scripts/app_health_check.sh`
 
-- Accepts any `http://` or `https://` URL with configurable timeout (`-t`), repeat count (`-n`, `0` = continuous), interval (`-i`), expected status range (`-e`), self-signed TLS bypass (`-k`), and log file (`-l`).
-- Distinguishes DNS failures, connection refused, timeouts, TLS handshake/cert errors, empty replies, and unexpected HTTP status codes.
-- Exit codes: `0` = all UP, `1` = one or more DOWN, `2` = usage/dependency error.
+### Features
+
+- HTTP and HTTPS endpoint checks.
+- Configurable timeout and retry count.
+- Configurable interval between checks.
+- Expected HTTP status range.
+- Optional self-signed TLS certificate bypass.
+- DNS, connection, timeout, TLS, and HTTP response error handling.
+- Structured logging.
+
+### Usage
 
 ```bash
-./scripts/app_health_check.sh -u https://wisecow.local -k -t 5 -n 3 -i 2 -l ./app_health.log
+./scripts/app_health_check.sh \
+  -u https://wisecow.local \
+  -k -t 5 -n 3 -i 2 \
+  -l ./app_health.log
 ```
 
-**Verified Sample Output (WSL2 Ubuntu):**
-```text
-2026-12-25T06:42:35Z | URL=http://does-not-exist.invalid | HTTP_STATUS=000 | RESPONSE_TIME=0.009631s | STATUS=DOWN | DETAIL=DNS resolution failed
-2026-12-25T06:42:35Z | URL=http://127.0.0.1:49999 | HTTP_STATUS=000 | RESPONSE_TIME=0.002112s | STATUS=DOWN | DETAIL=Connection refused / unreachable
-Summary: total=2 UP=0 DOWN=2
-```
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | All checks successful |
+| `1` | One or more checks failed |
+| `2` | Usage or dependency error |
 
 ---
 
 ## 12. Testing Evidence
 
-| Check | Result |
+| Test | Result |
 |---|---|
-| `docker build -t wisecow:1.0.0` | **PASS** — `183 MB` (`debian:bookworm-slim` + runtime deps) |
-| Hardened container (`--read-only`, `--cap-drop ALL`, UID `10001`) | **PASS** — `uid=10001(wisecow)`, `READ_ONLY_CONFIRMED`, two consecutive `HTTP/1.1 200` cowsay responses, `1317 ms` graceful stop |
-| Kubernetes deployment (`restricted` Pod Security Standard) | **PASS** — `2/2` replicas `Running`, `0` restarts, `EndpointSlice` bound to both pods (`10.244.0.4:4499`, `10.244.0.5:4499`) |
-| `kubectl port-forward svc/wisecow-svc 18080:80` + `curl` | **PASS** — Returned `HTTP/1.1 200` with fortune + cowsay ASCII art |
-| TLS Secret `wisecow-tls` | **PASS** — RSA-2048 X.509 cert with SAN (`wisecow.local`, `localhost`, `127.0.0.1`) created in namespace `wisecow` |
-| `tests/validation/run_script_tests.sh` (WSL2 Ubuntu) | **PASS** — `PASS=10 FAIL=0` |
-| NGINX Ingress Controller + live HTTPS test | *Pending `ingress-nginx-controller:v1.13.2` image pull completion on local network* (see troubleshooting notes) |
+| Docker image build | PASS |
+| Non-root container execution | PASS |
+| Read-only root filesystem | PASS |
+| Dropped Linux capabilities | PASS |
+| Kubernetes deployment | PASS |
+| Kubernetes replicas and endpoints | PASS |
+| Application HTTP response through port forwarding | PASS |
+| Local TLS configuration | Configured; Ingress HTTPS verification pending |
+| GitHub Actions validation and build | PASS |
+| Trivy image scan stage | PASS — scan completed |
+| Docker Hub publishing | PASS |
+| Bash validation suite | PASS — 10 passed, 0 failed |
+| ShellCheck | PASS — no warnings reported |
+
+GitHub Actions run: [View workflow run](https://github.com/charitharacham/accuknox-devops/actions/runs/51765602490)
 
 ---
 
 ## 13. Troubleshooting
 
-See [docs/troubleshooting.md](docs/troubleshooting.md) for the complete table of real issues encountered, root causes, fixes, and diagnostic commands.
+See [docs/troubleshooting.md](docs/troubleshooting.md) for known issues, root causes, fixes, and diagnostic commands.
 
 ---
 
 ## 14. Future Improvements
 
-- Replace upstream `nc -lN` sequential loop with a concurrent HTTP server (Go/Python) or `socat` fork mode, adding standard headers (`Content-Type: text/html`, `Content-Length`) and a dedicated `/healthz` endpoint.
-- Add Prometheus metrics + Grafana dashboards and centralized logging (Loki/ELK).
-- Add Kubernetes `NetworkPolicy` (restrict ingress to `ingress-nginx` namespace only, block unnecessary egress) and `PodDisruptionBudget`.
-- Enable `exit-code: "1"` on Trivy once base image CVEs are remediated and add Cosign image signing.
-- Add GitOps CD with Argo CD or FluxCD.
+- Add automated Kubernetes deployment using a securely managed remote cluster.
+- Introduce Prometheus and Grafana monitoring.
+- Add centralized logging using Loki or ELK.
+- Add Kubernetes NetworkPolicies and PodDisruptionBudgets.
+- Add image signing using Cosign.
+- Implement GitOps deployment using Argo CD or FluxCD.
+- Improve the upstream application's HTTP server and health endpoint.
 
 ---
 
-## Repository Structure
+## 15. Repository Structure
 
 ```text
 accuknox-devops-assignment/
@@ -291,3 +458,15 @@ accuknox-devops-assignment/
     ├── deployment.md
     └── troubleshooting.md
 ```
+
+---
+
+## 16. Submission
+
+**GitHub Repository:**
+https://github.com/charitharacham/accuknox-devops
+
+**Docker Hub Image:**
+https://hub.docker.com/r/charitharacham/accuknox-devops-assignment
+
+This repository contains the implementation of both practical assessment problem statements, with local Kubernetes deployment, CI validation, container security scanning, Docker Hub publishing, and Linux automation scripts.
