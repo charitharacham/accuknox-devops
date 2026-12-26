@@ -21,14 +21,16 @@ LABEL org.opencontainers.image.title="wisecow" \
 #   exits with "No fortunes found" and `cowsay` blocks reading stdin!)
 # - netcat-openbsd: provides `nc -lN` (required by wisecow.sh; BusyBox/traditional nc lacks -N)
 # - tini: lightweight PID 1 init for clean signal handling (SIGTERM) and zombie reaping
+
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
-        cowsay \
-        fortune-mod \
-        fortunes-min \
-        netcat-openbsd \
-        tini && \
+        cowsay=3.03+dfsg2-8 \
+        fortune-mod=1:1.99.1-7.3 \
+        fortunes-min=1:1.99.1-7.3 \
+        netcat-openbsd=1.219-1 \
+        tini=0.19.0-1+b3 && \
     rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
+
 
 # Ensure Debian's /usr/games binaries (cowsay, fortune) are available on PATH
 ENV PATH="/usr/games:${PATH}"
@@ -56,7 +58,7 @@ EXPOSE 4499
 
 # Lightweight TCP check verifying port 4499 is accepting connections
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-    CMD nc -z -w 2 127.0.0.1 4499 || exit 1
+    CMD ["nc", "-z", "-w", "2", "127.0.0.1", "4499"]
 
 # Use tini as PID 1 so SIGTERM stops the server promptly during rollouts
 ENTRYPOINT ["/usr/bin/tini", "--"]
